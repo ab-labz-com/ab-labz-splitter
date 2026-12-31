@@ -1,0 +1,13 @@
+services:
+  splitter:
+    build: .
+    image: ab-labz-splitter
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080" # for the SDK, has to be reachable by your users
+      - "127.0.0.1:8081:8081" # admin and export, only from this machine
+    volumes:
+      - data:/app/data
+volumes:
+  data:

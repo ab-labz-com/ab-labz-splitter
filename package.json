@@ -1,0 +1,22 @@
+{
+  "name": "ab-labz-splitter",
+  "version": "0.1.0",
+  "description": "Lightweight self-hosted A/B test splitter",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "sync": "node src/sync.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.2",
+    "@fontsource-variable/onest": "^6.0.2",
+    "htm": "^3.1.1",
+    "pg": "^8.23.1"
+  }
+}
