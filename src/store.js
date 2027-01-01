@@ -22,7 +22,7 @@ create table if not exists tests (
   started_at integer,
   ended_at integer
 ) strict;
--- Who is in which group. One row per user and test: the first entry only
+-- Who is in which group. One row per user and experiment: the first entry only
 create table if not exists assignments (
   id integer primary key autoincrement,
   test_id integer not null references tests (id),
@@ -81,7 +81,8 @@ export class Store {
       count: 'insert into counts values (?, ?, ?, 1) on conflict do update set n = n + 1',
       page: `select a.id, t.uid, t.name, t.variants, a.variant, a.user_id, a.id_type, a.created_at
              from assignments a join tests t on t.id = a.test_id where a.id > ? order by a.id limit ?`,
-      last: 'select coalesce(max(id), 0) as id from assignments',
+      // The biggest id ever given, also when its row is deleted. Ids are never given twice
+      last: "select coalesce(max(seq), 0) as id from sqlite_sequence where name = 'assignments'",
     }).map(([k, q]) => [k, this.db.prepare(q)]));
     this.loadRunning();
     this.params = new Set(this.db.prepare('select name from params').all().map(p => p.name));
@@ -101,7 +102,7 @@ export class Store {
     }
   }
 
-  // Every admin change goes through here, so the running tests in memory are never stale
+  // Every admin change goes through here, so the running experiments in memory are never stale
   change(fn) {
     const out = this.tx(fn);
     this.loadRunning();
@@ -125,7 +126,7 @@ export class Store {
     }));
   }
 
-  // written: the user had entered the test before being added by hand, and that row stays in the data
+  // written: the user had entered the experiment before being added by hand, and that row stays in the data
   testers(testId) {
     return this.db.prepare(`select t.user_id as user, t.variant, a.variant as written from testers t
       left join assignments a on a.test_id = t.test_id and a.user_id = t.user_id where t.test_id = ? order by t.id`).all(testId);
@@ -133,7 +134,7 @@ export class Store {
 
   // ---- For the SDK
 
-  // Conditions of the running tests. They are checked in the SDK, so parameter values never get here
+  // Conditions of the running experiments. They are checked in the SDK, so parameter values never get here
   conditions() {
     return Object.fromEntries([...this.running.values()].map(t => [t.uid, t.conds]));
   }
@@ -147,7 +148,7 @@ export class Store {
     }
   }
 
-  // The variant's name, or null when the user is not in the test
+  // The variant's name, or null when the user is not in the experiment
   init(uid, userId, idType, match) {
     const test = this.running.get(uid);
     if (!test) return null;
@@ -200,7 +201,7 @@ export class Store {
     this.change(() => {
       const layer = this.layer(id);
       check(id !== 0, '"No layer" cannot be deleted.');
-      check(!this.byLayer.has(id), 'Stop the running tests of this layer first.');
+      check(!this.byLayer.has(id), 'Stop the running experiments of this layer first.');
       this.db.prepare("update tests set old_layer = ? where layer_id = ? and status = 'finished'").run(layer.name, id);
       this.db.prepare('update tests set layer_id = 0 where layer_id = ?').run(id);
       this.db.prepare('delete from layers where id = ?').run(id);
@@ -213,10 +214,10 @@ export class Store {
     return layer;
   }
 
-  // shares: { test id: percent } for every running test of the layer; extra: share of a test that is about to start
+  // shares: { experiment id: percent } for every running experiment of the layer; extra: share of an experiment that is about to start
   setShares(layerId, shares, extra = 0) {
     const live = this.byLayer.get(layerId) ?? [], values = Object.values(shares ?? {});
-    check(values.length === live.length && live.every(t => Object.hasOwn(shares, t.id)), 'The running tests of this layer have changed. Reload the page.');
+    check(values.length === live.length && live.every(t => Object.hasOwn(shares, t.id)), 'The running experiments of this layer have changed. Reload the page.');
     check([...values, extra].every(n => typeof n === 'number' && n >= 0 && n <= 100), 'Each share must be a number from 0 to 100.');
     check(sum(values) + extra <= 100.001, 'The shares add up to more than 100%.');
     for (const t of live) this.db.prepare('update tests set share = ? where id = ?').run(shares[t.id], t.id);
@@ -229,28 +230,28 @@ export class Store {
     });
   }
 
-  // Creates a test or updates a draft. With start it also starts it and saves the split of the layer
+  // Creates an experiment or updates a draft. With start it also starts it and saves the split of the layer
   saveTest(input, start) {
     const uid = String(input?.uid), name = text(input?.name), layer = input?.layer;
     const list = v => (Array.isArray(v) ? v.slice(0, 100) : []);
     const variants = list(input?.variants).map(v => ({ name: text(v?.name), w: share(v?.w) }));
     const conds = list(input?.conds).map(c => ({ p: text(c?.p), op: OPS.includes(c?.op) ? c.op : '=', v: text(c?.v, 2000) }));
     this.change(() => {
-      check(UID.test(uid), 'The test ID is not valid.');
-      check(name, 'Give the test a name.');
+      check(UID.test(uid), 'The experiment ID is not valid.');
+      check(name, 'Give the experiment a name.');
       this.layer(layer);
       const all = this.tests(), old = all.find(t => t.uid === uid);
-      check(!old || old.status === 'draft', 'This test has already started. Reload the page.');
-      check(!all.some(t => t.uid !== uid && same(t.name, name)), 'There is already a test with this name.');
+      check(!old || old.status === 'draft', 'This experiment has already started. Reload the page.');
+      check(!all.some(t => t.uid !== uid && same(t.name, name)), 'There is already an experiment with this name.');
       if (start) {
         const names = variants.map(v => v.name);
-        check(names.length >= 2, 'A test needs at least two variants.');
+        check(names.length >= 2, 'An experiment needs at least two variants.');
         check(names.every(Boolean), 'Every variant needs a name.');
         check(new Set(names).size === names.length, 'Variant names must differ.');
         check(variants.every(v => v.w > 0), 'Every variant needs a share above 0%.');
         check(Math.abs(sum(variants.map(v => v.w)) - 100) < 0.01, 'Variant shares must add up to 100%.');
         check(conds.every(c => c.p && c.v), 'Choose a parameter and a value in every condition, or remove it.');
-        check(input.share > 0, 'Give this test some traffic.');
+        check(input.share > 0, 'Give this experiment some traffic.');
         this.setShares(layer, input.shares, input.share);
       }
       const values = [name, layer, start ? 'running' : 'draft', share(input.share), JSON.stringify(variants), JSON.stringify(conds), start ? this.now() : null, uid];
@@ -262,8 +263,22 @@ export class Store {
 
   stopTest(uid) {
     this.change(() => {
-      check(this.running.has(uid), 'This test is not running. Reload the page.');
+      check(this.running.has(uid), 'This experiment is not running. Reload the page.');
       this.db.prepare("update tests set status = 'finished', ended_at = ? where uid = ?").run(this.now(), uid);
+    });
+  }
+
+  // A million rows take seconds, so they go in small parts and init keeps answering in between.
+  // If it is interrupted, the experiment is still in the list and can be deleted again
+  async deleteTest(uid) {
+    const [test] = this.tests('where uid = ?', uid);
+    check(test, 'This experiment no longer exists. Reload the page.');
+    check(test.status !== 'running', 'Stop the experiment before you delete it.');
+    const part = this.db.prepare('delete from assignments where id in (select id from assignments where test_id = ? limit 5000)');
+    while (part.run(test.id).changes) await new Promise(next => setImmediate(next));
+    this.change(() => {
+      for (const table of ['testers', 'counts']) this.db.prepare(`delete from ${table} where test_id = ?`).run(test.id);
+      this.db.prepare('delete from tests where id = ?').run(test.id);
     });
   }
 
@@ -271,7 +286,7 @@ export class Store {
   setTester(uid, rawUser, variant) {
     this.change(() => {
       const test = this.running.get(uid), user = text(rawUser, 201);
-      check(test, 'This test is not running. Reload the page.');
+      check(test, 'This experiment is not running. Reload the page.');
       check(user && user.length <= 200, 'Enter a user ID, up to 200 characters.');
       if (variant === null) return this.db.prepare('delete from testers where test_id = ? and user_id = ?').run(test.id, user);
       check(Number.isInteger(variant) && test.variants[variant], 'There is no such variant.');
@@ -315,10 +330,10 @@ export class Store {
     return { rows: rows.slice(at * size, (at + 1) * size), total: rows.length, page: at, size, tabs };
   }
 
-  // One test with its users per day for the last 14 days
+  // One experiment with its users per day for the last 14 days
   test(uid) {
     const [test] = this.withCounts(this.tests('where uid = ?', uid));
-    check(test, 'There is no such test.');
+    check(test, 'There is no such experiment.');
     if (test.status === 'draft') return { ...test, days: [] };
     const noon = day => Date.parse(`${day}T12:00:00Z`); // whole days in UTC, free of clock changes
     const end = noon(dayOf(test.endedAt ?? this.now())), first = Math.max(noon(dayOf(test.startedAt)), end - 13 * DAY);

@@ -151,12 +151,36 @@ test('users added by hand come before every rule and stay out of the data', () =
   assert.throws(() => store.setTester(a.uid, 'me', 1), /not running/);
 });
 
+test('a deleted experiment leaves nothing behind and does not touch the others', async () => {
+  const store = newStore(), a = start(store), b = start(store, { layer: store.addLayer('home').id });
+  for (let i = 0; i < 6000; i++) { enter(store, b, 'u' + i); enter(store, a, 'u' + i); }
+  const kept = store.test(b.uid), v = enter(store, b, 'u1');
+  store.setTester(a.uid, 'me', 0);
+  await assert.rejects(store.deleteTest(a.uid), /Stop the experiment/);
+  store.stopTest(a.uid);
+  await store.deleteTest(a.uid);
+  for (const table of ['assignments', 'counts', 'testers']) assert.equal(store.db.prepare(`select count(*) as n from ${table} where test_id = ?`).get(a.id).n, 0, table);
+  assert.deepEqual(store.listTests({}).rows.map(t => t.uid), [b.uid]);
+  assert.deepEqual([store.test(b.uid), enter(store, b, 'u1')], [kept, v]);
+
+  // The newest row was deleted, but its number is not given again
+  assert.equal(store.export(0, 1).last, 12000);
+  const c = start(store, { name: a.name });
+  enter(store, c, 'u1');
+  assert.deepEqual(store.export(12000, 10).rows.map(r => [r.id, r.experiment_id]), [[12001, c.uid]]);
+
+  const draft = newUid();
+  store.saveTest({ uid: draft, name: 'Draft', layer: 0, variants: [], conds: [] }, false);
+  await store.deleteTest(draft);
+  assert.throws(() => store.test(draft), /no such/);
+});
+
 test('the admin rules hold on the server too', () => {
   const store = newStore(), a = start(store, { share: 70 });
   assert.throws(() => start(store, { share: 50, shares: { [a.id]: 70 } }), /more than 100/);
   assert.throws(() => start(store, { share: 20 }), /have changed/); // the admin did not know about test A
   assert.throws(() => start(store, { share: 20, shares: { [a.id]: 70 }, weights: [50, 40] }), /add up to 100/);
-  assert.throws(() => start(store, { share: 20, shares: { [a.id]: 70 }, name: a.name.toUpperCase() }), /already a test/);
+  assert.throws(() => start(store, { share: 20, shares: { [a.id]: 70 }, name: a.name.toUpperCase() }), /already an experiment/);
   assert.throws(() => store.saveTest({ ...a, variants: [] }, false), /already started/);
   assert.throws(() => store.saveSplit(0, { [a.id]: NaN }), /from 0 to 100/);
   assert.equal(store.test(a.uid).share, 70);

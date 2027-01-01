@@ -29,7 +29,7 @@ const uid = n => `ab-${String(n).padStart(5, '0')}-aaaaaaaa-aaa`;
 const AB = [{ name: 'A', w: 50 }, { name: 'B', w: 50 }];
 
 test('nothing in the admin works without the password', async () => {
-  for (const [m, p] of [['GET', '/api/tests'], ['GET', '/api/layers'], ['GET', '/api/params'], ['GET', '/api/tests/x'], ['POST', '/api/tests'], ['POST', '/api/layers'], ['POST', '/api/tests/x/stop'], ['POST', '/api/tests/x/testers'], ['POST', '/api/layers/0/split'], ['DELETE', '/api/layers/1']]) {
+  for (const [m, p] of [['GET', '/api/tests'], ['GET', '/api/layers'], ['GET', '/api/params'], ['GET', '/api/tests/x'], ['POST', '/api/tests'], ['POST', '/api/layers'], ['POST', '/api/tests/x/stop'], ['POST', '/api/tests/x/testers'], ['POST', '/api/layers/0/split'], ['DELETE', '/api/layers/1'], ['DELETE', '/api/tests/x']]) {
     assert.equal((await api(m, p, m === 'POST' ? {} : undefined)).status, 401, m + p);
   }
   assert.equal((await api('POST', '/api/login', { password: 'nope' })).status, 403);
@@ -122,6 +122,17 @@ test('a user added by hand gets the chosen variant, and SDK shows the ID to add'
   assert.equal(await sdk().id(), null);
 });
 
+test('a stopped experiment can be deleted, and the export goes on from the same number', async () => {
+  const read = async after => (await fetch(`${adm}/export?after=${after}`, { headers: { authorization: 'Bearer ' + TOKEN } })).json();
+  const { last } = await read(0);
+  assert.equal((await api('DELETE', '/api/tests/' + uid(1))).status, 422, 'still running');
+  await api('POST', `/api/tests/${uid(1)}/stop`, {});
+  assert.equal((await api('DELETE', '/api/tests/' + uid(1))).status, 200);
+  assert.deepEqual(await read(0), { rows: [], last });
+  assert.equal((await api('GET', '/api/tests/' + uid(1))).status, 422);
+  assert.equal((await api('DELETE', '/api/tests/' + uid(1))).status, 422);
+});
+
 test('SDK: when the splitter is down, init gives null and does not throw', async () => {
   const e = sdk();
   assert.equal(await e.init(uid(1)), null);
@@ -136,7 +147,7 @@ test('sync copies only new rows', { skip: !process.env.TEST_DATABASE_URL && 'set
   const db = new pg.Client(o.databaseUrl);
   await db.connect();
   await db.query('drop table if exists splitter_test');
-  const before = store.export(0, 1).last;
+  const before = store.export(0, 10000).rows.length;
   try {
     await api('POST', '/api/tests', { uid: uid(2), name: 'Two', layer: (await (await api('POST', '/api/layers', { name: 'home' })).json()).id, share: 100, shares: {}, variants: AB, conds: [], start: true });
     for (let i = 0; i < 25000; i++) store.init(uid(2), 'user ' + i, 'client_id', true);
@@ -146,6 +157,14 @@ test('sync copies only new rows', { skip: !process.env.TEST_DATABASE_URL && 'set
     assert.equal(await sync(o), 1);
     const { rows: [r] } = await db.query('select count(*)::int as n, count(distinct user_id)::int as users, max(created_at) > now() - interval \'1 minute\' as fresh, bool_or(user_id = $1) as odd from splitter_test', ["o'neil \"x\", {юзер}"]);
     assert.deepEqual(r, { n: before + 25001, users: before + 25001, fresh: true, odd: true });
+    // Deleting an experiment does not stop sync, and the copied rows stay
+    store.stopTest(uid(2));
+    await store.deleteTest(uid(2));
+    assert.equal(await sync(o), 0);
+    await api('POST', '/api/tests', { uid: uid(3), name: 'Three', layer: 0, share: 100, shares: {}, variants: AB, conds: [], start: true });
+    store.init(uid(3), 'next', 'client_id', true);
+    assert.equal(await sync(o), 1);
+    assert.equal((await db.query('select count(*)::int as n from splitter_test')).rows[0].n, before + 25002);
     await db.query("insert into splitter_test values (999999, 'x', 'x', 'A', 'x', 'x', now())");
     await assert.rejects(sync(o), /volume deleted/);
     await assert.rejects(sync({ ...o, token: 'wrong' }), /401/);

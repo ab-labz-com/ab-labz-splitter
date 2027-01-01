@@ -15,12 +15,12 @@ export function pick(shares, at) {
   return -1;
 }
 
-// Which test of the layer a new user may enter. tests: running tests of one layer, in a fixed order
+// Which experiment of the layer a new user may enter. experiments: running experiments of one layer, in a fixed order
 export function pickTest(tests, layerId, userId) {
   return tests[pick(tests.map(t => t.share), position(`layer:${layerId}:${userId}`))];
 }
 
-// The two hashes are independent, so a test's share of the layer does not affect its variants
+// The two hashes are independent, so an experiment's share of the layer does not affect its variants
 export function pickVariant(test, userId) {
   const i = pick(test.variants.map(v => v.w), position(`test:${test.uid}:${userId}`));
   return i < 0 ? test.variants.length - 1 : i; // 33.33 * 3 leaves a tiny gap at the end

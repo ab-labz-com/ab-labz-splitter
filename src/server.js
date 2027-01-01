@@ -161,6 +161,7 @@ export function adminServer(store, { password, exportToken }) {
     const [, , kind, id, action = ''] = path.split('/');
     switch (`${req.method} ${kind} ${action}`) {
       case 'GET tests ': return send(res, 200, store.test(id));
+      case 'DELETE tests ': await store.deleteTest(id); return send(res, 200, {});
       case 'POST tests stop': store.stopTest(id); return send(res, 200, {});
       case 'POST tests testers': { const { user, variant } = await body(); store.setTester(id, user, variant); return send(res, 200, {}); }
       case 'POST layers split': store.saveSplit(Number(id), (await body()).shares); return send(res, 200, {});

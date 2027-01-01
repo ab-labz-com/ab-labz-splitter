@@ -1,6 +1,6 @@
 # Examples
 
-Ready code for the [request](../README.md#connect). Change `split.example.com` to your address. The functions return `null` or `nil` when the user is not in the test or the splitter did not answer.
+Ready code for the [request](../README.md#connect). Change `split.example.com` to your address. The functions return `null` or `nil` when the user is not in the experiment or the splitter did not answer.
 
 ## PHP
 
@@ -30,7 +30,7 @@ Ready code for the [request](../README.md#connect). Change `split.example.com` t
    if ($variant === 'B') {
        showNewButton();
    } else {
-       showOldButton(); // variant A, and everyone who is not in the test
+       showOldButton(); // variant A, and everyone who is not in the experiment
    }
    ```
 
@@ -82,7 +82,7 @@ $variant = experiment('ab-7kq2m-x94hd1pa-rt6', $deviceId, ['geo' => 'DE'], 'app'
        if (variant == "B") {
            showNewButton()
        } else {
-           showOldButton() // variant A, and everyone who is not in the test
+           showOldButton() // variant A, and everyone who is not in the experiment
        }
    }
    ```
@@ -119,7 +119,7 @@ The app needs the `INTERNET` permission and `kotlinx-coroutines-android`, most a
        if variant == "B" {
            showNewButton()
        } else {
-           showOldButton() // variant A, and everyone who is not in the test
+           showOldButton() // variant A, and everyone who is not in the experiment
        }
    }
    ```
@@ -149,4 +149,4 @@ In the BigQuery export of Google Analytics this ID is `user_pseudo_id`.
    });
    ```
 
-If Google Analytics is blocked in the browser, the user stays out of the test and sees the current version. If you ask for cookie consent, run this only after the user agrees: without consent the ID can be new on every page.
+If Google Analytics is blocked in the browser, the user stays out of the experiment and sees the current version. If you ask for cookie consent, run this only after the user agrees: without consent the ID can be new on every page.
