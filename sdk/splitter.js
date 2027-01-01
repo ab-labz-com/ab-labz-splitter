@@ -3,7 +3,7 @@
  *   experiment.setup({ ids: { client_id: '...' }, params: { geo: 'DE', is_bot: 0 } });
  *   const variant = await experiment.init('ab-...'); // 'A', 'B', ... or null
  *
- * null means "not in the test": show the current version. init never throws.
+ * null means "not in the experiment": show the current version. init never throws.
  */
 (function (root) {
   var script = typeof document !== 'undefined' && document.currentScript;
@@ -52,7 +52,7 @@
 
   function userOf(s, c) {
     var field = c.userId[s.platform], user = s.ids[field];
-    return empty(user) ? warn('ids.' + field + ' is empty, so the user is not in the test') : String(user).trim();
+    return empty(user) ? warn('ids.' + field + ' is empty, so the user is not in the experiment') : String(user).trim();
   }
 
   function run(s, test) {

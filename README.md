@@ -2,13 +2,13 @@
 
 A small self-hosted service for A/B tests. It splits users into variants and writes down who got which one. One container, one SQLite file, no other services.
 
-![The list of tests in the admin](docs/admin.png)
+![The list of experiments in the admin](docs/admin.png)
 
 - Any number of variants with any shares.
-- Layers: tests in one layer never share users, tests in different layers can overlap.
-- You can change how much traffic a running test gets. People already in it keep their variant.
+- Layers: experiments in one layer never share users, experiments in different layers can overlap.
+- You can change how much traffic a running experiment gets. People already in it keep their variant.
 - Conditions on your own parameters, such as `geo` or `is_bot`.
-- A sample ratio mismatch (SRM) check for every test.
+- A sample ratio mismatch (SRM) check for every experiment.
 - No telemetry. The container sends nothing anywhere.
 
 It does not calculate results. Join the groups with your own data for that.
@@ -51,7 +51,7 @@ The rest is in `.env`. Run `docker compose up -d` after a change.
 
 ## Connect
 
-Create a test in the admin, copy its ID and send one request where the change is:
+Create an experiment in the admin, copy its ID and send one request where the change is:
 
 ```sh
 curl https://split.example.com/v1/init \
@@ -61,15 +61,15 @@ curl https://split.example.com/v1/init \
 
 | Field | |
 |---|---|
-| `test` | the ID of the test |
+| `test` | the ID of the experiment |
 | `user` | the ID of the user, a string |
 | `platform` | `web` or `app`, `web` if you leave it out |
 | `params` | what you know about the user, for conditions. Optional |
 
-`null` instead of a variant means that the user is not in the test. Show the current version then, and also when there is no answer in, say, 2 seconds.
+`null` instead of a variant means that the user is not in the experiment. Show the current version then, and also when there is no answer in, say, 2 seconds.
 
-- **User ID.** Send the one that your analytics data has, or you will not be able to join them. It must stay the same from visit to visit. Do not switch to another ID while tests are running.
-- **When to ask.** Exactly where the change is, not when the site or app starts: the request puts the user into the test. You can repeat it, the variant stays the same until the test stops.
+- **User ID.** Send the one that your analytics data has, or you will not be able to join them. It must stay the same from visit to visit. Do not switch to another ID while experiments are running.
+- **When to ask.** Exactly where the change is, not when the site or app starts: the request puts the user into the experiment. You can repeat it, the variant stays the same until the experiment stops.
 - **Conditions.** A parameter appears in the admin after your code has sent it once. A user without a value does not match. The splitter does not store the values.
 
 Ready functions for PHP, Kotlin and Swift are in [docs/examples.md](docs/examples.md).
@@ -93,11 +93,11 @@ There is also an example [with the Google Analytics client ID](docs/examples.md#
 
 ### See a variant yourself
 
-Open a running test in the admin and add your user ID under **See a variant yourself**. On a site with `splitter.js`, `await experiment.id()` in the browser console shows it. This ID gets the variant you choose and is not counted. If it was already in the test, its first row stays in the data, so leave it out of the analysis.
+Open a running experiment in the admin and add your user ID under **See a variant yourself**. On a site with `splitter.js`, `await experiment.id()` in the browser console shows it. This ID gets the variant you choose and is not counted. If it was already in the experiment, its first row stays in the data, so leave it out of the analysis.
 
 ## Get the groups
 
-`/export` gives who got which variant, one row per user and test:
+`/export` gives who got which variant, one row per user and experiment:
 
 ```sh
 curl -H "Authorization: Bearer $EXPORT_TOKEN" \
@@ -121,7 +121,7 @@ curl -H "Authorization: Bearer $EXPORT_TOKEN" \
 }
 ```
 
-`id` is the row number, not the user. Store it as a number and send the biggest one you have as `after` to get only new rows, up to 10,000 at a time, and repeat until `rows` is empty. Rows never change. If `last` is below your biggest `id`, the splitter has lost its data and counts from 1 again: use a new table.
+`id` is the row number, not the user. Store it as a number and send the biggest one you have as `after` to get only new rows, up to 10,000 at a time, and repeat until `rows` is empty. Rows never change. Deleting an experiment in the admin deletes its rows here, but not the ones you have already copied. If `last` is below your biggest `id`, the splitter has lost its data and counts from 1 again: use a new table.
 
 For Postgres this is already done. Run the command on a schedule, it creates the table `db_experiments` and adds new rows to it (`TABLE` changes the name):
 
@@ -142,14 +142,14 @@ docker run --rm --network host \
 
 ## How users are split
 
-1. Someone already in the test gets the same variant, whatever has changed since.
-2. Someone in another running test of the same layer does not enter.
-3. For everyone else, a hash of the user and the layer picks a test by traffic share.
-4. A second, independent hash of the user and the test picks the variant.
+1. Someone already in the experiment gets the same variant, whatever has changed since.
+2. Someone in another running experiment of the same layer does not enter.
+3. For everyone else, a hash of the user and the layer picks an experiment by traffic share.
+4. A second, independent hash of the user and the experiment picks the variant.
 
-[Users added by hand](#see-a-variant-yourself) skip all of this: they get the chosen variant, and `null` in the other running tests of the layer.
+[Users added by hand](#see-a-variant-yourself) skip all of this: they get the chosen variant, and `null` in the other running experiments of the layer.
 
-When a test stops, its users are free for other tests of the layer.
+When an experiment stops, its users are free for other experiments of the layer.
 
 ![Layers in the admin](docs/layers.png)
 
